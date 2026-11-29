@@ -1,8 +1,9 @@
 #include <stdio.h>
-#include <stdlib.h>
 #include "config.h"
 #include "error.h"
-#include "obj.h"
+#include "heap.h"
+#include "print.h"
+#include "reader.h"
 #include "roots.h"
 int main(int argc, char **argv) {
     Config config;
@@ -11,51 +12,53 @@ int main(int argc, char **argv) {
     int file_idx = config_parse(&config, argc, argv);
     if (file_idx == -1) {
         return 1;
-    } 
+    }
 
     int rv = config_validate(&config);
     if (!rv) {
         return 1;
     }
 
+    // read from the file if there is one, otherwise from the keyboard
+    FILE *in = stdin;
+    bool is_repl = true;
     if (file_idx != argc) {
-        char *filename = argv[file_idx];
-        printf("file: %s\n", filename);
-    } else {
-        printf("REPL\n");
+        in = fopen(argv[file_idx], "r");
+        if (in == NULL) {
+            fprintf(stderr, "error: could not open %s\n", argv[file_idx]);
+            return 1;
+        }
+        is_repl = false;
     }
-    // Temporary test of the error jump
-    // if (setjmp(error_jump) == 0) {
-    //     error_jump_set = true;
-    //     printf("before\n");
-    //     printf("error: test\n");
-    //     longjmp(error_jump, 1);
-    //     printf("after\n"); // should never print
-    // } else {
-    //     printf("recovered\n");
-    // }
 
-    // Testing the error jump by overflowing the stack
-    Object **entries = malloc(sizeof(Object*) * (MAX_STACK_OBJECTS + 1));
-    if (setjmp(error_jump) == 0) {
+    heap_init(&config);
+
+    int d = depth();
+    while (true) {
+        // errors jump back here. drop the roots the error left on the stack
+        if (setjmp(error_jump) != 0) {
+            reset(d);
+        }
         error_jump_set = true;
 
-        // Now gonna execute the code that will cause the error
-        for (int i = 0; i <= MAX_STACK_OBJECTS; i++) {
-            entries[i] = malloc(sizeof(Object));
-            push(&entries[i]);
+        if (is_repl) {
+            printf("> ");
+            fflush(stdout);
         }
-    } else {
-        for (int i = 0; i <= MAX_STACK_OBJECTS; i++) {
-            free(entries[i]);
+
+        Object *x = read_obj(in);
+        if (x == EOF_OBJ) {
+            break;
         }
-        free(entries);
-        printf("recovered, depth = %d\n", depth());
-        reset(0);
-        printf("depth now after reset, depth = %d\n", depth());
+        print_obj(x);
+        printf("\n");
     }
 
-
-    printf("lispgc 0.0\n");
+    if (is_repl) {
+        printf("\n");
+    } else {
+        fclose(in);
+    }
+    heap_teardown();
     return 0;
 }
