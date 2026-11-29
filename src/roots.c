@@ -24,5 +24,6 @@ int depth(void) {
 }
 void reset(int d) {
     assert(stack.stack_depth >= d);
+    assert(d >= 0);
     stack.stack_depth = d;
 }
