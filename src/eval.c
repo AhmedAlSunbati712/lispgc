@@ -28,7 +28,7 @@ Object *eval(Object *x, Object *env) {
     }
 
     // x is a list like (op args...). evaluating parts of it can allocate
-    // so x and env have to stay rooted until we're done
+    // so x and env have to stay rooted until we're done so they dont get collected by the gc
     push(&x);
     push(&env);
     Object *result = NIL;
@@ -92,8 +92,60 @@ Object *eval(Object *x, Object *env) {
         }
         result = make_closure(args->cons.car, args->cons.cdr->cons.car, env);
     } else {
-        fprintf(stderr, "error: can't eval this yet\n");
-        longjmp(error_jump, 1);
+        // a function call like (f 1 2)
+        Object *fn = eval(op, env);
+        push(&fn);
+
+        // evaluate the args into a new list (1 2). vals and tail have to stay
+        // rooted since every eval and cons can allocate
+        Object *vals = NIL;
+        Object *tail = NIL;
+        push(&vals);
+        push(&tail);
+        for (Object *p = args; p->tag == T_CONS; p = p->cons.cdr) {
+            Object *v = eval(p->cons.car, env);
+            Object *cell = make_cons(v, NIL);
+            if (vals == NIL) {
+                vals = cell;
+            } else {
+                tail->cons.cdr = cell;
+            }
+            tail = cell;
+        }
+
+        if (fn->tag == T_PRIM) {
+            // built in function written in c
+            result = fn->prim.fn(vals);
+        } else if (fn->tag == T_CLOSURE) {
+            // pair each param with its value, like ((a . 1) (b . 2))
+            Object *frame = NIL;
+            push(&frame);
+            Object *params = fn->closure.params;
+            Object *v = vals;
+            while (params->tag == T_CONS && v->tag == T_CONS) {
+                Object *pair = make_cons(params->cons.car, v->cons.car);
+                frame = make_cons(pair, frame);
+                params = params->cons.cdr;
+                v = v->cons.cdr;
+            }
+            // one of them ran out first
+            if (params != NIL || v != NIL) {
+                fprintf(stderr, "error: wrong number of arguments\n");
+                longjmp(error_jump, 1);
+            }
+
+            // the parent is the env the lambda was made in, not the caller's env
+            Object *new_env = make_env(frame, fn->closure.env);
+            result = eval(fn->closure.body, new_env);
+            pop();
+        } else {
+            fprintf(stderr, "error: not a function\n");
+            longjmp(error_jump, 1);
+        }
+
+        pop();
+        pop();
+        pop();
     }
 
     pop();

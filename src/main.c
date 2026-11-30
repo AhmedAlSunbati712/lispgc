@@ -1,7 +1,10 @@
 #include <stdio.h>
 #include "config.h"
+#include "env.h"
 #include "error.h"
+#include "eval.h"
 #include "heap.h"
+#include "prims.h"
 #include "print.h"
 #include "reader.h"
 #include "roots.h"
@@ -32,6 +35,9 @@ int main(int argc, char **argv) {
     }
 
     heap_init(&config);
+    global_env = make_env(NIL, NIL);
+    eval_init();
+    prims_init();
 
     int d = depth();
     while (true) {
@@ -50,7 +56,7 @@ int main(int argc, char **argv) {
         if (x == EOF_OBJ) {
             break;
         }
-        print_obj(x);
+        print_obj(eval(x, global_env));
         printf("\n");
     }
 
