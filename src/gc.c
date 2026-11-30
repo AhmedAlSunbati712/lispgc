@@ -67,11 +67,72 @@ static size_t sweep(void) {
     return live;
 }
 
+// frees empty chunks, keeping min_spare_chunks of them and never going below initial_num_of_chunks.
+// the free list runs through the freed chunks so it gets rebuilt from the chunks that are left
+static void shrink(void) {
+    size_t spare_kept = 0;
+    Chunk *prev = NULL;
+    Chunk *chunk = heap.chunks;
+    while (chunk != NULL) {
+        Chunk *next = chunk->next;
+        bool free_it = false;
+        if (chunk->live_after_sweep == 0) {
+            if (spare_kept < heap.config->min_spare_chunks) {
+                spare_kept += 1;
+            } else if (heap.num_chunks > heap.config->initial_num_of_chunks) {
+                free_it = true;
+            }
+        }
+
+        if (free_it) {
+            // unlink it from the chunk list
+            if (prev == NULL) {
+                heap.chunks = next;
+            } else {
+                prev->next = next;
+            }
+            free(chunk);
+            heap.num_chunks -= 1;
+        } else {
+            prev = chunk;
+        }
+        chunk = next;
+    }
+
+    // rebuild the free list from the chunks that are left
+    size_t n = heap.config->cells_per_chunk;
+    heap.free_list = NULL;
+    for (chunk = heap.chunks; chunk != NULL; chunk = chunk->next) {
+        for (size_t i = 0; i < n; i++) {
+            Object *cell = &chunk->cells[i];
+            if (cell->tag == T_FREE) {
+                cell->next = heap.free_list;
+                heap.free_list = cell;
+            }
+        }
+    }
+}
+
 void gc(void) {
     mark_roots();
     size_t live = sweep();
+
+    // how full the heap is after collecting decides if it grows or shrinks
+    size_t total = heap.num_chunks * heap.config->cells_per_chunk;
+    double ratio = (double)live / (double)total;
+    if (ratio > heap.config->grow_threshold) {
+        // nearly full even after a gc, so add room before it starts thrashing
+        for (size_t i = 0; i < heap.config->grow_amount; i++) {
+            if (!heap_add_chunk()) {
+                break;
+            }
+        }
+    } else if (ratio < heap.config->shrink_threshold) {
+        // mostly empty so give some chunks back
+        shrink();
+    }
+
     if (heap.config->gc_verbose) {
-        size_t total = heap.num_chunks * heap.config->cells_per_chunk;
-        fprintf(stderr, "gc: %zu live, %zu free, %zu chunks\n", live, total - live, heap.num_chunks);
+        fprintf(stderr, "gc: %zu live (%.0f%%), %zu chunks after\n", live, ratio * 100, heap.num_chunks);
     }
 }
