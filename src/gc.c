@@ -42,3 +42,36 @@ void mark_roots(void) {
         mark(*stack.stack[i]);
     }
 }
+
+// walks every cell in every chunk. marked cells live and get unmarked for the next gc,
+// everything else goes on a free list rebuilt from scratch. returns the number of live cells
+static size_t sweep(void) {
+    size_t n = heap.config->cells_per_chunk;
+    size_t live = 0;
+    heap.free_list = NULL;
+    for (Chunk *chunk = heap.chunks; chunk != NULL; chunk = chunk->next) {
+        chunk->live_after_sweep = 0;
+        for (size_t i = 0; i < n; i++) {
+            Object *cell = &chunk->cells[i];
+            if (cell->marked) {
+                cell->marked = false;
+                chunk->live_after_sweep += 1;
+                live += 1;
+            } else {
+                cell->tag = T_FREE;
+                cell->next = heap.free_list;
+                heap.free_list = cell;
+            }
+        }
+    }
+    return live;
+}
+
+void gc(void) {
+    mark_roots();
+    size_t live = sweep();
+    if (heap.config->gc_verbose) {
+        size_t total = heap.num_chunks * heap.config->cells_per_chunk;
+        fprintf(stderr, "gc: %zu live, %zu free, %zu chunks\n", live, total - live, heap.num_chunks);
+    }
+}

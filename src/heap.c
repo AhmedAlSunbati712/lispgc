@@ -1,5 +1,6 @@
 #include "heap.h"
 #include "error.h"
+#include "gc.h"
 #include <stdio.h>
 #include <stdlib.h>
 Heap heap = {.config = NULL, .chunks = NULL, .free_list = NULL, .num_chunks = 0};
@@ -45,8 +46,15 @@ bool heap_add_chunk(void) {
 }
 
 Object *alloc(Tag tag) {
+    // stress mode collects on every alloc so a missing root shows up right away
+    if (heap.config->stress) {
+        gc();
+    }
+    // out of cells: try a gc first and only grow if it didn't free anything
     if (heap.free_list == NULL) {
-        // later the gc goes here before growing
+        gc();
+    }
+    if (heap.free_list == NULL) {
         if (!heap_add_chunk()) {
             fprintf(stderr, "error: out of memory\n");
             longjmp(error_jump, 1);

@@ -1,0 +1,11 @@
+; recursion over lists
+(define (range a b) (if (< a b) (cons a (range (+ a 1) b)) '()))
+(define (map f l) (if (null? l) '() (cons (f (car l)) (map f (cdr l)))))
+(define (sum l) (if (null? l) 0 (+ (car l) (sum (cdr l)))))
+(define (len l) (if (null? l) 0 (+ 1 (len (cdr l)))))
+(range 0 10)
+(map (lambda (x) (* x x)) (range 1 6))
+(sum (range 0 21))
+(len '(a b c d))
+(define (fact n) (if (< n 2) 1 (* n (fact (- n 1)))))
+(fact 10)
