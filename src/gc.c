@@ -5,6 +5,9 @@
 #include "symbols.h"
 #include <stdio.h>
 #include <stdlib.h>
+#ifdef GC_STATS
+#include <time.h>
+#endif
 
 // marks x and everything reachable from it.
 // loops on the last pointer instead of recursing so long lists don't use up the c stack
@@ -113,7 +116,17 @@ static void shrink(void) {
     }
 }
 
+#ifdef GC_STATS
+// only in the bench build
+static size_t total_gcs = 0;
+static size_t peak_chunks = 0;
+static double gc_seconds = 0;
+#endif
+
 void gc(void) {
+#ifdef GC_STATS
+    clock_t start = clock();
+#endif
     mark_roots();
     size_t live = sweep();
 
@@ -132,7 +145,26 @@ void gc(void) {
         shrink();
     }
 
+#ifdef GC_STATS
+    total_gcs += 1;
+    gc_seconds += (double)(clock() - start) / CLOCKS_PER_SEC;
+    if (heap.num_chunks > peak_chunks) {
+        peak_chunks = heap.num_chunks;
+    }
+#endif
+
     if (heap.config->gc_verbose) {
         fprintf(stderr, "gc: %zu live (%.0f%%), %zu chunks after\n", live, ratio * 100, heap.num_chunks);
     }
 }
+
+#ifdef GC_STATS
+void gc_print_stats(void) {
+    // the heap can also grow in alloc between gcs so check it once more
+    if (heap.num_chunks > peak_chunks) {
+        peak_chunks = heap.num_chunks;
+    }
+    fprintf(stderr, "stats: gcs=%zu peak_chunks=%zu final_chunks=%zu gc_ms=%.2f\n",
+            total_gcs, peak_chunks, heap.num_chunks, gc_seconds * 1000);
+}
+#endif

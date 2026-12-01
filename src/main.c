@@ -3,6 +3,7 @@
 #include "env.h"
 #include "error.h"
 #include "eval.h"
+#include "gc.h"
 #include "heap.h"
 #include "prims.h"
 #include "print.h"
@@ -65,6 +66,9 @@ int main(int argc, char **argv) {
     } else {
         fclose(in);
     }
+#ifdef GC_STATS
+    gc_print_stats();
+#endif
     heap_teardown();
     return 0;
 }
